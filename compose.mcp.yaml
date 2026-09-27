@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.mcp
-    image: lectureforge-mcp:0.3.0
+    image: lectureforge-mcp:0.3.1
     env_file:
       - .env
     ports:

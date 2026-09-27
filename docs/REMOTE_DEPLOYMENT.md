@@ -29,11 +29,11 @@ The `/health` route is intentionally public. `/mcp` is protected by the applicat
 The `Publish MCP container` workflow runs for `v*` tags and can also be dispatched manually. It publishes immutable semantic-version and commit-SHA tags with a build-provenance attestation.
 
 ```powershell
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.3.1
+git push origin v0.3.1
 ```
 
-The resulting image is `ghcr.io/wanianimesh/prompt-2-ppt-mcp:0.3.0`. GitHub packages default to private. Keep it private while testing, or explicitly make only the package public when you are ready for unauthenticated pulls. Making a package public is effectively irreversible, so do not do it as part of automation.
+The resulting image is `ghcr.io/wanianimesh/prompt-2-ppt-mcp:0.3.1`. GitHub packages default to private. Keep it private while testing, or explicitly make only the package public when you are ready for unauthenticated pulls. Making a package public is effectively irreversible, so do not do it as part of automation.
 
 ## 2. Prepare Google Cloud once
 

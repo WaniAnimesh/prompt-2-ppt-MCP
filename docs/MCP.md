@@ -86,7 +86,7 @@ The process uses stdout for MCP protocol messages. Diagnostic output must go to 
 The image includes the native rendering utilities used for equations and export:
 
 ```powershell
-docker build --file Dockerfile.mcp --tag lectureforge-mcp:0.3.0 .
+docker build --file Dockerfile.mcp --tag lectureforge-mcp:0.3.1 .
 ```
 
 An MCP host can launch the image over stdio. Replace the host path with an absolute writable directory:
@@ -102,7 +102,7 @@ An MCP host can launch the image over stdio. Replace the host path with an absol
         "-i",
         "-v",
         "C:\\absolute\\path\\to\\lectureforge-data:/data",
-        "lectureforge-mcp:0.3.0",
+        "lectureforge-mcp:0.3.1",
         "python",
         "-m",
         "compiler.app.mcp_server",
