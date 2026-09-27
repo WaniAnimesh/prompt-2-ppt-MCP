@@ -1,0 +1,1 @@
+"""Bedrock lecture-planning Lambda."""

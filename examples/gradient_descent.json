@@ -1,0 +1,130 @@
+{
+  "presentation": {
+    "title": "Introduction to Gradient Descent",
+    "audience": "2nd-year engineering students",
+    "slide_count": 12,
+    "language": "English"
+  },
+  "theme": {
+    "aspect_ratio": "16:9",
+    "background": "#F7F7F2",
+    "surface": "#FFFFFF",
+    "primary": "#17324D",
+    "accent": "#F97316",
+    "secondary": "#2A9D8F"
+  },
+  "slides": [
+    {
+      "id": "slide_001",
+      "type": "title",
+      "title": "Gradient Descent",
+      "subtitle": "Learning by following the slope"
+    },
+    {
+      "id": "slide_002",
+      "type": "concept",
+      "title": "Learning becomes an optimization problem",
+      "subtitle": "Training asks a model to find parameters that make its error smaller.",
+      "content": [
+        {"type": "paragraph", "text": "A loss function turns prediction quality into a number. Lower loss means the model's predictions better match the target."}
+      ],
+      "bullets": ["Parameters determine the model's predictions", "Loss measures the remaining error", "Optimization searches for parameters with lower loss"],
+      "sources": ["src_001"]
+    },
+    {
+      "id": "slide_003",
+      "type": "bullets",
+      "title": "Three ideas unlock the method",
+      "bullets": ["The gradient points toward the steepest local increase", "The negative gradient points downhill", "The learning rate controls the size of each update", "Repeated updates trace a path toward a lower-loss region"],
+      "sources": ["src_001"]
+    },
+    {
+      "id": "slide_004",
+      "type": "section",
+      "title": "Turn the downhill intuition into a rule",
+      "subtitle": "Every symbol in the update has a concrete job."
+    },
+    {
+      "id": "slide_005",
+      "type": "equation_explanation",
+      "title": "The update rule takes one controlled step downhill",
+      "equations": [
+        {"latex": "\\theta_{t+1} = \\theta_t - \\eta \\nabla L(\\theta_t)"}
+      ],
+      "content": [
+        {"type": "paragraph", "text": "θₜ is the current parameter value."},
+        {"type": "paragraph", "text": "∇L(θₜ) gives the local slope of the loss."},
+        {"type": "paragraph", "text": "η scales the step: too small is slow; too large can overshoot."}
+      ],
+      "sources": ["src_001"]
+    },
+    {
+      "id": "slide_006",
+      "type": "process",
+      "title": "Training repeats the same feedback loop",
+      "steps": ["Predict", "Measure loss", "Compute gradient", "Update parameters", "Repeat"]
+    },
+    {
+      "id": "slide_007",
+      "type": "chart",
+      "title": "A useful update pattern reduces loss over time",
+      "chart": {
+        "type": "line",
+        "categories": ["0", "1", "2", "3", "4", "5", "6", "7"],
+        "series": [
+          {"name": "Illustrative loss", "values": [10.0, 6.4, 4.2, 2.9, 2.1, 1.6, 1.35, 1.22]}
+        ]
+      },
+      "notes": "Illustrative values are synthetic and show a typical decreasing trend, not an experimental result."
+    },
+    {
+      "id": "slide_008",
+      "type": "worked_example",
+      "title": "One update makes the arithmetic concrete",
+      "problem": "Let L(w) = w², start at w = 4, and use learning rate η = 0.1.",
+      "steps": ["Differentiate: dL/dw = 2w", "Evaluate the slope at w = 4: gradient = 8", "Scale the step: 0.1 × 8 = 0.8", "Update: w₁ = 4 − 0.8"],
+      "answer": "w₁ = 3.2",
+      "sources": ["src_001"]
+    },
+    {
+      "id": "slide_009",
+      "type": "comparison",
+      "title": "Batch choice changes the noise and cost of each step",
+      "columns": [
+        {"heading": "Batch gradient descent", "bullets": ["Uses the full dataset per update", "Produces a stable gradient estimate", "Each update can be expensive on large data"]},
+        {"heading": "Stochastic gradient descent", "bullets": ["Uses one example per update", "Produces noisy but frequent updates", "Can move quickly through large datasets"]}
+      ],
+      "sources": ["src_001"]
+    },
+    {
+      "id": "slide_010",
+      "type": "two_column",
+      "title": "The learning rate sets the character of the search",
+      "columns": [
+        {"heading": "Too small", "bullets": ["Progress is reliable but slow", "Training may need many iterations", "Flat regions become frustrating"]},
+        {"heading": "Too large", "bullets": ["Updates can jump past a good region", "Loss may oscillate or diverge", "Training becomes unstable"]}
+      ],
+      "sources": ["src_001"]
+    },
+    {
+      "id": "slide_011",
+      "type": "exercise",
+      "title": "Predict the next update before calculating it",
+      "prompt": "For L(w) = w², w = −3, and η = 0.2: what is the gradient, and where does the next update move?",
+      "bullets": ["Differentiate", "Evaluate the slope", "Apply the update rule", "Check whether |w| decreased"]
+    },
+    {
+      "id": "slide_012",
+      "type": "summary",
+      "title": "Gradient descent is a feedback loop, not a single formula",
+      "bullets": ["Loss defines what better means", "The gradient supplies local direction", "The learning rate controls step size", "Repeated updates turn feedback into learning"]
+    }
+  ],
+  "sources": {
+    "src_001": {
+      "title": "Numerical Optimization",
+      "citation": "Nocedal, J. and Wright, S. J., 2nd edition, Springer, 2006",
+      "type": "book"
+    }
+  }
+}

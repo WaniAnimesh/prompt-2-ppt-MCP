@@ -1,0 +1,17 @@
+.git
+.github
+.venv
+build
+dist
+*.egg-info
+__pycache__
+*.pyc
+.pytest_cache
+local-data
+output
+corrected-ir
+frontend/.next
+frontend/node_modules
+frontend/out
+*.log
+.env*

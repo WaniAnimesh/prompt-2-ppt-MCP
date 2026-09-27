@@ -1,0 +1,58 @@
+name: Deploy MCP to Cloud Run
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Published GHCR tag to deploy
+        required: true
+        default: "0.3.0"
+
+permissions:
+  contents: read
+  packages: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Copy the published image into Artifact Registry
+        shell: bash
+        run: |
+          gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev" --quiet
+          SOURCE="ghcr.io/${GITHUB_REPOSITORY,,}:${{ inputs.image_tag }}"
+          TARGET="${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REPOSITORY }}/lectureforge-mcp:${{ inputs.image_tag }}"
+          docker pull "$SOURCE"
+          docker tag "$SOURCE" "$TARGET"
+          docker push "$TARGET"
+          echo "IMAGE=$TARGET" >> "$GITHUB_ENV"
+      - name: Deploy authenticated resource server
+        shell: bash
+        run: |
+          gcloud run deploy "${{ vars.CLOUD_RUN_SERVICE }}" \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --image="$IMAGE" \
+            --service-account="${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}" \
+            --port=8000 \
+            --cpu=2 \
+            --memory=2Gi \
+            --timeout=900 \
+            --concurrency=1 \
+            --max-instances=1 \
+            --execution-environment=gen2 \
+            --allow-unauthenticated \
+            --add-volume="mount-path=/data,type=cloud-storage,bucket=${{ vars.CLOUD_RUN_DATA_BUCKET }},readonly=false,mount-options=uid=10001;gid=10001" \
+            --set-env-vars="LECTUREFORGE_PUBLIC_URL=${{ vars.LECTUREFORGE_PUBLIC_URL }},LECTUREFORGE_AUTH_ISSUER=${{ vars.LECTUREFORGE_AUTH_ISSUER }},LECTUREFORGE_AUTH_JWKS_URL=${{ vars.LECTUREFORGE_AUTH_JWKS_URL }},LECTUREFORGE_AUTH_AUDIENCE=${{ vars.LECTUREFORGE_AUTH_AUDIENCE }},LECTUREFORGE_AUTH_SCOPES=lectureforge:use"

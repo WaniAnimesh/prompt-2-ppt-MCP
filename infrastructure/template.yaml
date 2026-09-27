@@ -1,0 +1,545 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: LectureForge serverless control plane and Fargate presentation compiler
+
+Parameters:
+  CompilerImageUri:
+    Type: String
+    Description: Immutable ECR image URI, preferably tagged with a release or Git SHA
+  BedrockModelId:
+    Type: String
+    Description: Bedrock model or inference profile ID that supports the Converse API
+  PublicSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Two or more public subnet IDs for the initial Fargate MVP
+  FargateSecurityGroupIds:
+    Type: List<AWS::EC2::SecurityGroup::Id>
+    Description: Security group IDs with no inbound rules and HTTPS egress
+  AllowedOrigin:
+    Type: String
+    Default: http://localhost:3000
+    Description: Additional local or preview origin allowed by API Gateway CORS
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [x86_64]
+    Tracing: Active
+    Environment:
+      Variables:
+        S3_BUCKET: !Ref ProjectBucket
+        PROJECTS_TABLE: !Ref ProjectsTable
+
+Resources:
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  FrontendOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub ${AWS::StackName}-frontend-oac
+        Description: Private access from CloudFront to the LectureForge frontend bucket
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  FrontendDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: LectureForge Next.js frontend
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        Origins:
+          - Id: FrontendS3Origin
+            DomainName: !GetAtt FrontendBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt FrontendOriginAccessControl.Id
+            S3OriginConfig: {}
+        DefaultCacheBehavior:
+          TargetOriginId: FrontendS3Origin
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          AllowedMethods: [GET, HEAD, OPTIONS]
+          CachedMethods: [GET, HEAD, OPTIONS]
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 0
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 0
+        ViewerCertificate: {CloudFrontDefaultCertificate: true}
+
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontRead
+            Effect: Allow
+            Principal: {Service: cloudfront.amazonaws.com}
+            Action: s3:GetObject
+            Resource: !Sub ${FrontendBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${FrontendDistribution}
+
+  ProjectBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration: {Status: Enabled}
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 1}
+          - Id: ExpireTemporaryArtifacts
+            Status: Enabled
+            Prefix: temporary/
+            ExpirationInDays: 7
+            NoncurrentVersionExpiration: {NoncurrentDays: 7}
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - !Ref AllowedOrigin
+              - !Sub https://${FrontendDistribution.DomainName}
+            AllowedMethods: [GET, PUT]
+            AllowedHeaders: ["*"]
+            ExposedHeaders: [ETag]
+            MaxAge: 900
+
+  ProjectsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+      SSESpecification: {SSEEnabled: true}
+      TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}
+
+  CompilerCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: lectureforge
+      ClusterSettings:
+        - {Name: containerInsights, Value: enabled}
+
+  CompilerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/lectureforge/compiler
+      RetentionInDays: 14
+
+  TaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+
+  CompilerTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ProjectArtifactsAndStatus
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub ${ProjectBucket.Arn}/users/*
+              - Effect: Allow
+                Action: [dynamodb:UpdateItem]
+                Resource: !GetAtt ProjectsTable.Arn
+
+  CompilerTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: lectureforge-compiler
+      Cpu: "2048"
+      Memory: "4096"
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: {CpuArchitecture: X86_64, OperatingSystemFamily: LINUX}
+      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt CompilerTaskRole.Arn
+      ContainerDefinitions:
+        - Name: presentation-compiler
+          Image: !Ref CompilerImageUri
+          Essential: true
+          Command: [python, -m, compiler.app.worker]
+          Environment:
+            - {Name: S3_BUCKET, Value: !Ref ProjectBucket}
+            - {Name: PROJECTS_TABLE, Value: !Ref ProjectsTable}
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref CompilerLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: task
+
+  PlannerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess
+      Policies:
+        - PolicyName: PlanLecture
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [bedrock:InvokeModel]
+                Resource: "*"
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+                Resource: !GetAtt ProjectsTable.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub ${ProjectBucket.Arn}/users/*/projects/*/ir/*
+
+  PlannerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend
+      Handler: bedrock_planner.handler.lambda_handler
+      Role: !GetAtt PlannerRole.Arn
+      MemorySize: 512
+      Timeout: 120
+      Environment:
+        Variables:
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+
+  ValidationHelperRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess
+      Policies:
+        - PolicyName: ValidateAndVersionPresentationIR
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub ${ProjectBucket.Arn}/users/*/projects/*/ir/*
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+                Resource: !GetAtt ProjectsTable.Arn
+
+  ValidationHelperFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend
+      Handler: validation_helper.handler.lambda_handler
+      Role: !GetAtt ValidationHelperRole.Arn
+      MemorySize: 384
+      Timeout: 30
+
+  WorkflowRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: states.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: OrchestrateLecture
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: [!GetAtt PlannerFunction.Arn, !GetAtt ValidationHelperFunction.Arn]
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Ref CompilerTaskDefinition
+              - Effect: Allow
+                Action: ecs:StopTask
+                Resource: "*"
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: [!GetAtt TaskExecutionRole.Arn, !GetAtt CompilerTaskRole.Arn]
+              - Effect: Allow
+                Action: [events:PutTargets, events:PutRule, events:DescribeRule]
+                Resource: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/StepFunctionsGetEventsForECSTaskRule
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource: !GetAtt ProjectsTable.Arn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogDelivery
+                  - logs:GetLogDelivery
+                  - logs:UpdateLogDelivery
+                  - logs:DeleteLogDelivery
+                  - logs:ListLogDeliveries
+                  - logs:PutResourcePolicy
+                  - logs:DescribeResourcePolicies
+                  - logs:DescribeLogGroups
+                Resource: "*"
+              - Effect: Allow
+                Action: [xray:PutTraceSegments, xray:PutTelemetryRecords, xray:GetSamplingRules, xray:GetSamplingTargets]
+                Resource: "*"
+
+  WorkflowLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/vendedlogs/states/lectureforge
+      RetentionInDays: 14
+
+  GenerateWorkflow:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: lectureforge-generate
+      Type: STANDARD
+      Role: !GetAtt WorkflowRole.Arn
+      Tracing: {Enabled: true}
+      Logging:
+        Destinations:
+          - CloudWatchLogsLogGroup: {LogGroupArn: !GetAtt WorkflowLogGroup.Arn}
+        IncludeExecutionData: true
+        Level: ERROR
+      Definition:
+        StartAt: PlanLecture
+        States:
+          PlanLecture:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: !GetAtt PlannerFunction.Arn
+              Payload.$: $
+            OutputPath: $.Payload
+            Retry:
+              - ErrorEquals: [Lambda.ServiceException, Lambda.AWSLambdaException, Lambda.SdkClientException]
+                IntervalSeconds: 2
+                MaxAttempts: 3
+                BackoffRate: 2
+            Catch:
+              - ErrorEquals: [States.ALL]
+                ResultPath: $.error
+                Next: MarkFailed
+            Next: ValidatePresentationIR
+          ValidatePresentationIR:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: !GetAtt ValidationHelperFunction.Arn
+              Payload.$: $
+            OutputPath: $.Payload
+            Retry:
+              - ErrorEquals: [Lambda.ServiceException, Lambda.AWSLambdaException, Lambda.SdkClientException]
+                IntervalSeconds: 2
+                MaxAttempts: 2
+                BackoffRate: 2
+            Catch:
+              - ErrorEquals: [States.ALL]
+                ResultPath: $.error
+                Next: MarkFailed
+            Next: CompilePresentation
+          CompilePresentation:
+            Type: Task
+            Resource: arn:aws:states:::ecs:runTask.sync
+            Parameters:
+              Cluster: !GetAtt CompilerCluster.Arn
+              TaskDefinition: !Ref CompilerTaskDefinition
+              LaunchType: FARGATE
+              NetworkConfiguration:
+                AwsvpcConfiguration:
+                  Subnets:
+                    - !Select [0, !Ref PublicSubnetIds]
+                    - !Select [1, !Ref PublicSubnetIds]
+                  SecurityGroups:
+                    - !Select [0, !Ref FargateSecurityGroupIds]
+                  AssignPublicIp: ENABLED
+              Overrides:
+                ContainerOverrides:
+                  - Name: presentation-compiler
+                    Environment:
+                      - {Name: USER_ID, Value.$: $.user_id}
+                      - {Name: PROJECT_ID, Value.$: $.project_id}
+                      - {Name: JOB_ID, Value.$: $.job_id}
+                      - {Name: DECK_VERSION, Value.$: $.version}
+            Retry:
+              - ErrorEquals: [AmazonECS.Unknown, ECS.AmazonECSException]
+                IntervalSeconds: 5
+                MaxAttempts: 2
+                BackoffRate: 2
+            Catch:
+              - ErrorEquals: [States.ALL]
+                ResultPath: $.error
+                Next: MarkFailed
+            End: true
+          MarkFailed:
+            Type: Task
+            Resource: arn:aws:states:::dynamodb:updateItem
+            Parameters:
+              TableName: !Ref ProjectsTable
+              Key:
+                pk:
+                  S.$: "States.Format('USER#{}', $.user_id)"
+                sk:
+                  S.$: "States.Format('PROJECT#{}', $.project_id)"
+              UpdateExpression: "SET #s = :s, error_message = :e"
+              ExpressionAttributeNames: {"#s": status}
+              ExpressionAttributeValues:
+                ":s": {S: FAILED}
+                ":e": {S.$: States.JsonToString($.error)}
+            Next: MarkJobFailed
+          MarkJobFailed:
+            Type: Task
+            Resource: arn:aws:states:::dynamodb:updateItem
+            Parameters:
+              TableName: !Ref ProjectsTable
+              Key:
+                pk:
+                  S.$: "States.Format('USER#{}', $.user_id)"
+                sk:
+                  S.$: "States.Format('PROJECT#{}#JOB#{}', $.project_id, $.job_id)"
+              UpdateExpression: "SET #s = :s, error_message = :e"
+              ExpressionAttributeNames: {"#s": status}
+              ExpressionAttributeValues:
+                ":s": {S: FAILED}
+                ":e": {S.$: States.JsonToString($.error)}
+            Next: WorkflowFailed
+          WorkflowFailed:
+            Type: Fail
+            Error: LectureForge.GenerationFailed
+            Cause: See project status and Step Functions execution logs
+
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess
+      Policies:
+        - PolicyName: ProjectControlPlane
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+                Resource: !GetAtt ProjectsTable.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub ${ProjectBucket.Arn}/users/*
+              - Effect: Allow
+                Action: states:StartExecution
+                Resource: !Ref GenerateWorkflow
+
+  ProjectApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref AllowedOrigin
+          - !Sub https://${FrontendDistribution.DomainName}
+        AllowHeaders: [authorization, content-type]
+        AllowMethods: [GET, POST, OPTIONS]
+        MaxAge: 600
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/lambda_api
+      Handler: handler.lambda_handler
+      Role: !GetAtt ApiRole.Arn
+      MemorySize: 256
+      Timeout: 15
+      Environment:
+        Variables:
+          STATE_MACHINE_ARN: !Ref GenerateWorkflow
+      Events:
+        CreateProject: {Type: HttpApi, Properties: {ApiId: !Ref ProjectApi, Path: /projects, Method: POST}}
+        GetProject: {Type: HttpApi, Properties: {ApiId: !Ref ProjectApi, Path: "/projects/{projectId}", Method: GET}}
+        GenerateProject: {Type: HttpApi, Properties: {ApiId: !Ref ProjectApi, Path: "/projects/{projectId}/generate", Method: POST}}
+        ReviseProject: {Type: HttpApi, Properties: {ApiId: !Ref ProjectApi, Path: "/projects/{projectId}/revisions", Method: POST}}
+        ListVersions: {Type: HttpApi, Properties: {ApiId: !Ref ProjectApi, Path: "/projects/{projectId}/versions", Method: GET}}
+
+Outputs:
+  ApiEndpoint:
+    Value: !Sub https://${ProjectApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+  BucketName:
+    Value: !Ref ProjectBucket
+  ProjectsTableName:
+    Value: !Ref ProjectsTable
+  ClusterArn:
+    Value: !GetAtt CompilerCluster.Arn
+  TaskDefinitionArn:
+    Value: !Ref CompilerTaskDefinition
+  StateMachineArn:
+    Value: !Ref GenerateWorkflow
+  FrontendBucketName:
+    Value: !Ref FrontendBucket
+  FrontendDistributionId:
+    Value: !Ref FrontendDistribution
+  FrontendUrl:
+    Value: !Sub https://${FrontendDistribution.DomainName}
