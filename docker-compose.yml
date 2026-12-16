@@ -1,3 +1,5 @@
+# Legacy local web application (S2).
+# For the current LectureForge MCP server, use compose.mcp.yaml.
 services:
   api:
     build: .

@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  python:
+  lint-and-audit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -18,8 +18,30 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: python -m pip install --upgrade pip
-      - run: python -m pip install -e .
-      - run: python -m unittest discover -s tests -v
+      - run: python -m pip install -e . ruff mypy pip-audit
+      - name: Ruff lint
+        run: ruff check compiler tests
+      - name: Mypy type check
+        run: mypy compiler/app --ignore-missing-imports
+      - name: Dependency vulnerability audit
+        run: pip-audit --strict --progress-spinner off
+
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -e . pytest pytest-cov jsonschema
+      - name: Run test suite with coverage
+        run: pytest -v --cov=compiler --cov-report=term-missing
 
   frontend:
     runs-on: ubuntu-latest
@@ -47,6 +69,42 @@ jobs:
           context: .
           file: Dockerfile.mcp
           push: false
+          load: true
           tags: lectureforge-mcp:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Container smoke test (/health and MCP tools)
+        shell: bash
+        run: |
+          set -euo pipefail
+          CID=$(docker run -d -p 18000:8000 lectureforge-mcp:ci)
+          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18000/health; then
+              echo ""
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18000/health
+          docker exec "$CID" python -c '
+          import asyncio, json
+          from pathlib import Path
+          from mcp import Client
+          from compiler.app.mcp_server import configure_service, mcp
+
+          async def main():
+              configure_service("/data")
+              deck = json.loads(Path("/app/examples/gradient_descent.json").read_text(encoding="utf-8"))
+              async with Client(mcp) as client:
+                  tools = await client.list_tools()
+                  names = {t.name for t in tools.tools}
+                  assert {"validate_presentation", "render_presentation", "get_server_info"} <= names, names
+                  val = await client.call_tool("validate_presentation", {"presentation": deck})
+                  assert not val.is_error and val.structured_content["valid"], val
+                  ren = await client.call_tool("render_presentation", {"presentation": deck})
+                  assert not ren.is_error and ren.structured_content["version"] == "v1", ren
+                  print("Container MCP smoke test passed:", sorted(names))
+
+          asyncio.run(main())
+          '

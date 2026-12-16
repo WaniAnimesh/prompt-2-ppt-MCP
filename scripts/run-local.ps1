@@ -1,3 +1,6 @@
+# Legacy local web application (S2: server.py, planner.py, frontend/).
+# For the current LectureForge MCP server, run:
+#   python -m compiler.app.mcp_server --data-dir <path>
 param(
     [string]$ProjectPython = "python",
     [int]$ApiPort = 8080,
@@ -8,6 +11,8 @@ $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $Npm = (Get-Command npm.cmd -ErrorAction SilentlyContinue).Source
 if (-not $Npm) { throw "Node.js/npm was not found. Install Node.js and reopen PowerShell." }
+
+Write-Warning "Legacy local web app (S2). For the current MCP server, use 'python -m compiler.app.mcp_server'."
 
 $Frontend = Join-Path $ProjectRoot "frontend"
 if (-not (Test-Path (Join-Path $Frontend "node_modules"))) {
@@ -24,8 +29,8 @@ $Api = Start-Process -FilePath $ProjectPython -ArgumentList "-B", "-m", "compile
 
 try {
     Start-Sleep -Seconds 1
-    Write-Host "LectureForge: http://localhost:$FrontendPort"
-    Write-Host "Local API:    http://127.0.0.1:$ApiPort"
+    Write-Host "LectureForge (Legacy S2): http://localhost:$FrontendPort"
+    Write-Host "Local API:                http://127.0.0.1:$ApiPort"
     Push-Location $Frontend
     try {
         $env:NEXT_PUBLIC_API_BASE_URL = "http://127.0.0.1:$ApiPort"

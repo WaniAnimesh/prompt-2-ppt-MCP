@@ -132,13 +132,13 @@ export default function Home() {
         });
         if (!upload.ok) throw new Error(`Template upload failed (${upload.status})`);
       }
-      setNotice("Starting the AWS generation workflow…");
+      setNotice("Starting the local generation workflow…");
       const queued = await api<Project>(`/projects/${created.project_id}/generate`, {
         method: "POST",
         body: JSON.stringify({user_id: DEVELOPMENT_USER}),
       });
       setProject({...created, ...queued, progress: 5});
-      setNotice("Queued. Bedrock will plan the lecture before validation and rendering.");
+      setNotice("Queued. The local planner will prepare the lecture before validation and rendering.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Unable to create the project.");
     } finally {
@@ -169,7 +169,7 @@ export default function Home() {
     <main>
       <nav className="topbar">
         <a className="brand" href="#top" aria-label="LectureForge home">Lecture<span>Forge</span></a>
-        <div className="pipeline"><i /> Bedrock plans <b>→</b> Python compiles</div>
+        <div className="pipeline"><i /> Local planner <b>→</b> Python compiles</div>
       </nav>
 
       <section className="hero" id="top">
@@ -205,7 +205,7 @@ export default function Home() {
         <div className="progressArea">
           <div className="progressMeta"><span>Workflow progress</span><strong>{progress}%</strong></div>
           <div className="track"><div style={{width: `${progress}%`}} /></div>
-          <ol className="stages"><li>Content architecture</li><li>IR validation</li><li>Fargate compilation</li><li>Secure delivery</li></ol>
+          <ol className="stages"><li>Content architecture</li><li>IR validation</li><li>Python compilation</li><li>Local delivery</li></ol>
           {downloadEntries.length > 0 && <div className="downloads">{downloadEntries.map(([name, url]) => <a key={name} href={url} onClick={(event) => downloadArtifact(name, event)}>{labelFor(name)}</a>)}</div>}
         </div>
       </section>
@@ -215,7 +215,7 @@ export default function Home() {
         <div className="revisionControl"><label>Revision instruction<textarea rows={4} placeholder="Example: add a numerical exercise after the learning-rate slide" value={revision} onChange={(e) => setRevision(e.target.value)} disabled={project?.status !== "COMPLETED"} /></label><button onClick={reviseDeck} disabled={busy || project?.status !== "COMPLETED" || !revision.trim()}>Create new version</button></div>
       </section>
 
-      <footer><span>LectureForge</span><p>Frontend → API Gateway → Lambda → Step Functions → Bedrock + validation → Fargate → S3</p></footer>
+      <footer><span>LectureForge</span><p>Legacy local web app (S2) → Local API → Validation → Python compiler</p></footer>
     </main>
   );
 }

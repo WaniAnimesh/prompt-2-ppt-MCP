@@ -1,7 +1,6 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-.aws-sam/
 .mypy_cache/
 .ruff_cache/
 .coverage

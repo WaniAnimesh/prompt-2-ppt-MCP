@@ -30,8 +30,8 @@ class PresentationServiceTests(unittest.TestCase):
         invalid["slides"][-1].pop("bullets", None)
         result = self.service.validate(invalid)
         self.assertFalse(result["valid"])
-        self.assertEqual("invalid-ir", result["errors"][0]["code"])
-        self.assertIn("summary requires", result["errors"][0]["message"])
+        self.assertEqual("missing-field", result["errors"][0]["code"])
+        self.assertIn("summary slide requires", result["errors"][0]["message"])
 
     def test_render_creates_immutable_versions_and_artifacts(self):
         first = self.service.render(self.deck)
@@ -98,12 +98,22 @@ class MCPContractTests(unittest.IsolatedAsyncioTestCase):
                         "list_versions",
                         "get_presentation_ir",
                         "get_artifact",
+                        "delete_version",
+                        "delete_project",
+                        "get_server_info",
+                        "diff_versions",
+                        "get_download_link",
+                        "revise_slides",
+                        "preview_presentation",
+                        "get_job_status",
                     },
                     {tool.name for tool in tools.tools},
                 )
 
                 resources = await client.list_resources()
-                self.assertIn("lectureforge://schema/presentation", {str(item.uri) for item in resources.resources})
+                resource_uris = {str(item.uri) for item in resources.resources}
+                self.assertIn("lectureforge://schema/presentation", resource_uris)
+                self.assertIn("lectureforge://limits", resource_uris)
 
                 templates = await client.list_resource_templates()
                 template_uris = {str(item.uri_template) for item in templates.resource_templates}

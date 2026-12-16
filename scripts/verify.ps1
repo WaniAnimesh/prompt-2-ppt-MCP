@@ -7,11 +7,12 @@ if (-not $Npm) { throw "Node.js/npm was not found." }
 
 Push-Location $ProjectRoot
 try {
-    & $ProjectPython -B -m unittest discover -s tests -v
+    & $ProjectPython -B -m pytest -v
     if ($LASTEXITCODE -ne 0) { throw "Python tests failed." }
     & $ProjectPython -B -m compiler.app.main compile examples\gradient_descent.json --output output
     if ($LASTEXITCODE -ne 0) { throw "Example compilation failed." }
 
+    # Legacy local web application (S2) frontend build check
     Push-Location frontend
     try {
         if (-not (Test-Path node_modules)) {

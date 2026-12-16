@@ -12,6 +12,9 @@ from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from pydantic import AnyHttpUrl
 
+from .logging_utils import log_event, new_request_id
+from .metrics import METRICS
+
 
 ASYMMETRIC_ALGORITHMS = {
     "RS256", "RS384", "RS512",
@@ -108,6 +111,7 @@ class JwtTokenVerifier(TokenVerifier):
         return self._jwk_client.get_signing_key_from_jwt(token).key
 
     async def verify_token(self, token: str) -> AccessToken | None:
+        request_id = new_request_id()
         try:
             signing_key = await anyio.to_thread.run_sync(self._signing_key, token)
             claims = jwt.decode(
@@ -121,9 +125,25 @@ class JwtTokenVerifier(TokenVerifier):
             )
             scopes = self._scopes(claims)
             if not set(self.config.required_scopes).issubset(scopes):
+                METRICS.record_auth_failure("auth-insufficient-scope")
+                log_event(
+                    level="WARNING",
+                    event="auth_failed",
+                    request_id=request_id,
+                    outcome="denied",
+                    error_code="auth-insufficient-scope",
+                )
                 return None
             subject = str(claims["sub"]).strip()
             if not subject:
+                METRICS.record_auth_failure("auth-missing-subject")
+                log_event(
+                    level="WARNING",
+                    event="auth_failed",
+                    request_id=request_id,
+                    outcome="denied",
+                    error_code="auth-missing-subject",
+                )
                 return None
             client_id = str(claims.get("azp") or claims.get("client_id") or subject).strip()
             return AccessToken(
@@ -135,8 +155,36 @@ class JwtTokenVerifier(TokenVerifier):
                 subject=subject,
                 claims=dict(claims),
             )
-        except (jwt.PyJWTError, OSError, TypeError, ValueError):
-            return None
+        except jwt.ExpiredSignatureError:
+            error_code = "auth-token-expired"
+        except jwt.InvalidAudienceError:
+            error_code = "auth-invalid-audience"
+        except jwt.InvalidIssuerError:
+            error_code = "auth-invalid-issuer"
+        except jwt.InvalidSignatureError:
+            error_code = "auth-invalid-signature"
+        except jwt.InvalidAlgorithmError:
+            error_code = "auth-invalid-algorithm"
+        except jwt.MissingRequiredClaimError:
+            error_code = "auth-missing-claim"
+        except jwt.PyJWKClientError:
+            error_code = "auth-jwks-error"
+        except jwt.PyJWTError:
+            error_code = "auth-invalid-token"
+        except OSError:
+            error_code = "auth-jwks-unreachable"
+        except (TypeError, ValueError):
+            error_code = "auth-invalid-token"
+
+        METRICS.record_auth_failure(error_code)
+        log_event(
+            level="WARNING",
+            event="auth_failed",
+            request_id=request_id,
+            outcome="denied",
+            error_code=error_code,
+        )
+        return None
 
     @staticmethod
     def _scopes(claims: Mapping[str, object]) -> set[str]:

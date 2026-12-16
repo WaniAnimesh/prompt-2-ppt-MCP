@@ -1,3 +1,5 @@
+# Legacy local web application (S2) image.
+# For the current LectureForge MCP server, use Dockerfile.mcp.
 FROM python:3.12-slim
 
 ARG DEBIAN_FRONTEND=noninteractive
@@ -8,15 +10,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       dvisvgm \
        fonts-dejavu-core \
        fonts-liberation \
-       graphviz \
-       libcairo2 \
-       libpangocairo-1.0-0 \
-       libreoffice-impress \
-       texlive-latex-base \
-       texlive-latex-extra \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

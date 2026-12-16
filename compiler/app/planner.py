@@ -4,10 +4,11 @@ from .models import PresentationSpec
 
 
 def plan_lecture(topic: str, audience: str, slide_count: int = 10, instructions: str = "") -> PresentationSpec:
-    """Create a deterministic, editable teaching scaffold for local development.
+    """Create a deterministic, editable teaching scaffold for the legacy local web app (S2).
 
-    Bedrock replaces this planner in AWS. This fallback intentionally avoids
-    inventing factual claims; it gives authors a coherent structure to edit.
+    In the current MCP workflow, the connected LLM authors Presentation IR directly.
+    This legacy local planner intentionally avoids inventing factual claims; it gives
+    authors a coherent structure to edit.
     """
     topic, audience = topic.strip(), audience.strip()
     if not topic or not audience:

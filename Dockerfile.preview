@@ -1,0 +1,45 @@
+# Hardened visual preview worker image (ENH-03).
+# Runs headless LibreOffice + Poppler in complete isolation from the slim MCP server (Dockerfile.mcp).
+# Recommended runtime flags:
+#   docker run --rm --network=none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=256m \
+#     --cap-drop=ALL --security-opt=no-new-privileges:true --memory=1g --pids-limit=128 \
+#     -v /path/to/data:/data:ro lectureforge-preview:1.0.0
+FROM python:3.12-slim
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HOME=/tmp/lo-home \
+    XDG_CONFIG_HOME=/tmp/lo-config \
+    XDG_CACHE_HOME=/tmp/lo-cache \
+    LECTUREFORGE_DATA_DIR=/data
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       libreoffice-impress \
+       poppler-utils \
+       fonts-liberation \
+       fonts-dejavu-core \
+       fontconfig \
+    && rm -rf /var/lib/apt/lists/* \
+    && fc-cache -f
+
+WORKDIR /app
+COPY pyproject.toml requirements.txt ./
+COPY compiler ./compiler
+COPY examples ./examples
+COPY schemas ./schemas
+RUN rm -f compiler/app/server.py compiler/app/planner.py \
+    && pip install --upgrade pip \
+    && pip install --no-deps .
+
+RUN useradd --create-home --uid 10001 lectureforge \
+    && mkdir -p /data /tmp/lo-home /tmp/lo-config /tmp/lo-cache \
+    && chown -R lectureforge:lectureforge /app /data /tmp/lo-home /tmp/lo-config /tmp/lo-cache
+
+USER 10001:10001
+
+ENTRYPOINT ["soffice", "--headless", "--norestore", "--nolockcheck", "--nofirststartwizard", "-env:UserInstallation=file:///tmp/lo-profile"]
+CMD ["--version"]

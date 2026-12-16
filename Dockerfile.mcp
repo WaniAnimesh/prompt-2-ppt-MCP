@@ -11,15 +11,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       dvisvgm \
        fonts-dejavu-core \
        fonts-liberation \
-       graphviz \
-       libcairo2 \
-       libpangocairo-1.0-0 \
-       libreoffice-impress \
-       texlive-latex-base \
-       texlive-latex-extra \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -27,7 +20,8 @@ COPY pyproject.toml requirements.txt ./
 COPY compiler ./compiler
 COPY examples ./examples
 COPY schemas ./schemas
-RUN pip install --upgrade pip \
+RUN rm -f compiler/app/server.py compiler/app/planner.py \
+    && pip install --upgrade pip \
     && pip install .
 
 RUN useradd --create-home --uid 10001 lectureforge \

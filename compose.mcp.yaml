@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.mcp
-    image: lectureforge-mcp:0.3.1
+    image: lectureforge-mcp:1.0.0
     env_file:
       - .env
     ports:
@@ -18,6 +18,26 @@ services:
     cap_drop:
       - ALL
     restart: unless-stopped
+
+  lectureforge-preview:
+    profiles: ["preview"]
+    build:
+      context: .
+      dockerfile: Dockerfile.preview
+    image: lectureforge-preview:1.0.0
+    network_mode: "none"
+    volumes:
+      - lectureforge-data:/data:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 1g
+    pids_limit: 128
+    restart: "no"
 
 volumes:
   lectureforge-data:

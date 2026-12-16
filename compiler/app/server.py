@@ -1,3 +1,4 @@
+"""Legacy local HTTP API server (S2). Use the MCP server (compiler.app.mcp_server) for current workflows."""
 from __future__ import annotations
 
 import json
@@ -11,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+from .. import __version__
 from .export import compile_project
 from .models import PresentationSpec
 from .planner import plan_lecture
@@ -75,7 +77,7 @@ def _run_job(project_id: str, version: str, mode: str, revision: str) -> None:
 
 
 class AppHandler(BaseHTTPRequestHandler):
-    server_version = "LectureForge/0.2"
+    server_version = f"LectureForge/{__version__}"
 
     def _cors(self) -> None:
         origin = self.headers.get("Origin")

@@ -1,46 +1,67 @@
 # LectureForge architecture
 
-This implementation follows the agreed AWS structure. AWS owns security, storage, orchestration, status, and compute scheduling. Bedrock authors Presentation IR; deterministic Python owns PowerPoint generation.
+LectureForge is a model-independent presentation compiler exposed as a Model Context Protocol (MCP) server. The connected LLM in the user's MCP host authors the structured Presentation IR; deterministic Python validates the contract and renders editable PowerPoint (`.pptx`) decks and versioned artifacts.
+
+> **Legacy surfaces:** The local HTTP API and Next.js web UI (`compiler/app/server.py`, `compiler/app/planner.py`, `frontend/`) are **legacy (S2)** and frozen. The earlier AWS serverless stack (S3) was archived at local git tag `aws-legacy-0.2` and removed from the repository.
 
 ```mermaid
-flowchart TD
-    Internet["Internet"] --> Frontend["Frontend - React / Next.js<br/>Topic input<br/>Template upload<br/>Project status<br/>Revisions and downloads"]
-    Frontend --> ApiGateway["API Gateway - HTTP API"]
-    ApiGateway --> ApiLambda["Lambda API layer<br/>Create project<br/>Get status and versions<br/>Revise deck<br/>Presigned URLs"]
-    ApiLambda --> DynamoDB["DynamoDB<br/>Projects<br/>Jobs<br/>Versions<br/>Status"]
-    ApiLambda --> S3["S3<br/>Uploads and templates<br/>Presentation IR<br/>Output PPTX<br/>Source ZIP"]
-    ApiLambda --> Workflow["Step Functions<br/>Workflow orchestration"]
-    Workflow --> Bedrock["Bedrock planner Lambda<br/>Content architecture<br/>Revisions"]
-    Workflow --> Helpers["Lambda helper<br/>IR validation<br/>Version metadata<br/>S3 operations"]
-    Workflow --> Fargate["ECS Fargate compiler<br/>Python and python-pptx<br/>LaTeX and matplotlib<br/>Graphviz and LibreOffice"]
-    Bedrock --> S3
-    Helpers --> S3
-    Helpers --> DynamoDB
-    Fargate --> S3
-    Fargate --> DynamoDB
+flowchart LR
+    User["User"] --> Host["MCP Host"]
+    Host <--> Model["Connected LLM"]
+    Host -->|"stdio or HTTPS /mcp"| Server["LectureForge MCP Server<br/>compiler/app/mcp_server.py"]
+    Server --> Auth["JWT / OIDC Auth (Remote)<br/>remote_auth.py"]
+    Server --> Service["MCP Service & Limits<br/>mcp_service.py, limits.py"]
+    Service --> Validator["Contract Validator<br/>models/, validation/, errors.py"]
+    Service --> Renderer["Deterministic Renderer<br/>render.py, export.py"]
+    Service --> Store[("Versioned Data Directory<br/>projects / versions / output")]
+    Server -.->|"JSON lines (stderr)"| Logs["Structured Logs<br/>logging_utils.py"]
 ```
+
+## Core boundaries
+
+| Component | Responsibility |
+|---|---|
+| Connected LLM (in MCP host) | Research, factual accuracy, citations, narrative, and complete Presentation IR |
+| `compiler/app/limits.py` | Single source of truth for schema version, renderer profile, slide capacities, and hard limits (`lectureforge://limits`) |
+| `compiler/app/errors.py` | Centralized registry of stable error/warning codes and actionable issue structures |
+| `compiler/app/models/` & `compiler/app/validation/` | Full-deck validation collecting all errors and warnings in one pass (capped and sorted by severity) with JSON Pointer paths and suggestions |
+| `compiler/app/render.py` & `compiler/app/export.py` | Deterministic `python-pptx` rendering (16:9 and 4:3 fractional grid), equation fallback warnings with LaTeX alt text, and deterministic ZIP/manifest export |
+| `compiler/app/mcp_service.py` | Project lifecycle, immutable version staging and atomic promotion, cached manifest hashes, project index, deletion, and host/relative path resolution |
+| `compiler/app/mcp_server.py` & `remote_auth.py` | MCP tools, resources, prompts, structured stderr logging, `request_id` correlation, and remote OAuth/OIDC JWT verification |
 
 ## Request flow
 
-1. The browser creates a project. Lambda writes `request.json` to S3 and a project record to DynamoDB, then returns a presigned template-upload URL.
-2. The browser uploads an optional `.pptx` template directly to S3. Large file bytes never pass through Lambda.
-3. Generate or revise creates a job and version, then starts Step Functions.
-4. The Bedrock Lambda creates a candidate IR. For a revision, it reads the preceding version and preserves unaffected slides.
-5. The validation Lambda converts the candidate to the strict Presentation IR, stores `deck-vN.json`, and records the version.
-6. Step Functions runs one Fargate task and waits for it. The task downloads that IR, renders the deck and source bundle, uploads versioned outputs, and updates project/job/version status.
-7. The browser polls project status. When complete, Lambda returns short-lived S3 download URLs.
+1. The connected LLM reads `lectureforge://schema/presentation`, `lectureforge://limits`, and `lectureforge://examples/gradient_descent`.
+2. The LLM authors a complete Presentation IR and calls `validate_presentation`.
+3. The validator checks the entire deck in one call and returns all errors and warnings (up to the configured cap), each with `code`, `severity`, `slide_id`, JSON Pointer `path`, `message`, and `suggestion`.
+4. The LLM fixes reported issues and calls `render_presentation` (supplying `project_id` and `expected_base_version` for revisions).
+5. The service enforces hard limits before rendering, renders into a temporary staging directory, writes a deterministic `source_bundle.zip` and `manifest.json` with SHA-256 hashes, and atomically promotes the staging directory to `versions/vN`.
+6. The response returns the version metadata, artifact catalog, and `request_id`. In local mode, `host_path` is returned when `LECTUREFORGE_HOST_DATA_DIR` is set (otherwise `relative_path`). In remote mode, only `lectureforge://` resource URIs are returned.
 
-## Data ownership
+## Storage layout
 
-| Store | Key or prefix | Responsibility |
-|---|---|---|
-| DynamoDB | `USER#id` + `PROJECT#id` | Current project state and current version |
-| DynamoDB | `USER#id` + `PROJECT#id#JOB#id` | Individual generation or revision job |
-| DynamoDB | `USER#id` + `PROJECT#id#VERSION#vN` | Immutable version metadata |
-| S3 | `users/id/projects/id/input/` | Request and uploaded template |
-| S3 | `users/id/projects/id/ir/` | Candidate and validated, versioned IR |
-| S3 | `users/id/projects/id/versions/vN/output/` | PPTX, source ZIP, manifest, and assets |
+```text
+DATA_DIR/
+  projects/                                   # local mode
+    index.json                                # cached project index
+    proj_<24 hex>/
+      project.json                            # current project state
+      versions/vN/output/
+        lecture.pptx                          # deterministic PowerPoint output
+        lecture.json                          # canonical Presentation IR
+        source_bundle.zip                     # deterministic ZIP bundle
+        manifest.json                         # checksums, schema/renderer versions
+        validation.json                       # validation report
+        lecture.py                            # rebuild script
+        README.md                             # bundle instructions
+        equations/                            # LaTeX sources
+        assets/
+  tenants/                                    # authenticated remote mode
+    <SHA-256(issuer + "\0" + subject)[:32]>/
+      projects/...
+```
 
-## Deployment mapping
+## Runtime and deployment
 
-The Next.js app is exported as static files to a private S3 bucket and served by CloudFront Origin Access Control. API Gateway is the only browser-facing backend. Lambda stays short-lived; only the presentation compiler runs in ECS Fargate. The initial MVP uses public subnets with no inbound task rules; production should move Fargate into private subnets with NAT or VPC endpoints.
+- **Local mode (`stdio`):** Runs natively via Python or inside the slim `Dockerfile.mcp` container (`python:3.12-slim` with `python-pptx`, `Pillow`, `mcp`, `PyJWT`, and core fonts). Diagnostic logs are written as JSON lines exclusively to `stderr` so `stdout` remains clean for MCP protocol frames.
+- **Remote mode (`streamable-http`):** Requires asymmetric OAuth/OIDC JWT configuration (`RS*`, `PS*`, `ES*`, `EdDSA`), isolates tenant storage by `SHA-256(issuer + "\0" + subject)[:32]`, and exposes `/health` plus authenticated `/mcp`. See [REMOTE_DEPLOYMENT.md](REMOTE_DEPLOYMENT.md).

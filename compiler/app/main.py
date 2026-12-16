@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 
 from .export import compile_file
-from .planner import plan_lecture
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -32,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest = compile_file(args.input, args.output)
         print(json.dumps(manifest, indent=2)); return 0
     if args.command == "plan":
+        from .planner import plan_lecture
         spec = plan_lecture(args.topic, args.audience, args.slides)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(spec.to_dict(), indent=2), encoding="utf-8")
