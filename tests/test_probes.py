@@ -285,9 +285,11 @@ class ProbeTests(unittest.TestCase):
         self.assertLess(elapsed, 2.0, "Rejecting 2,000 slides should be fast")
 
         # Also verify render rejects before invoking render_presentation
-        with patch("compiler.app.export.render_presentation", side_effect=AssertionError("Must not render")):
-            with self.assertRaises(Exception):
-                self.service.render(huge_deck)
+        with (
+            patch("compiler.app.export.render_presentation", side_effect=AssertionError("Must not render")),
+            self.assertRaises(ValueError),
+        ):
+            self.service.render(huge_deck)
 
     # P18: All 13+ malformed/unusual inputs return handled coded errors with zero unhandled exceptions
     def test_p18_malformed_inputs_never_raise_unhandled_exceptions(self):

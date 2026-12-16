@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from .models import PresentationSpec
 
 
@@ -16,7 +18,7 @@ def plan_lecture(topic: str, audience: str, slide_count: int = 10, instructions:
     if not 6 <= int(slide_count) <= 30:
         raise ValueError("slide_count must be between 6 and 30")
 
-    slides = [
+    slides: list[dict[str, Any]] = [
         {"id": "slide_001", "type": "title", "title": topic,
          "subtitle": f"A structured introduction for {audience}"},
         {"id": "slide_002", "type": "concept", "title": f"Why {topic} deserves attention",

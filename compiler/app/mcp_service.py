@@ -188,8 +188,8 @@ def _map_host_path(host_root: str, relative_posix: str) -> tuple[str, str | None
 
     mapped_posix = PurePosixPath(cleaned_root) / PurePosixPath(relative_posix)
     host_path = str(mapped_posix)
-    file_uri = "file://" + quote(host_path, safe="/") if host_path.startswith("/") else None
-    return host_path, file_uri
+    posix_file_uri: str | None = "file://" + quote(host_path, safe="/") if host_path.startswith("/") else None
+    return host_path, posix_file_uri
 
 
 def _invoke_compile_project(
@@ -615,8 +615,7 @@ class PresentationService:
             record: dict[str, Any] | None = None
             base_version: str | None = None
             base_ir: dict[str, Any] | None = None
-            is_new_project = project_id is None
-            if is_new_project:
+            if project_id is None:
                 existing_projects = self.metadata_store.list_projects()
                 if len(existing_projects) >= self.max_projects_per_user:
                     raise ServiceError(

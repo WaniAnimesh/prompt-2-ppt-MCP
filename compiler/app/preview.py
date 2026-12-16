@@ -330,7 +330,8 @@ class PreviewService:
                     else None
                 )
             else:
-                theme = ir.get("theme") if isinstance(ir, dict) and isinstance(ir.get("theme"), dict) else {}
+                raw_theme = ir.get("theme") if isinstance(ir, dict) else None
+                theme: dict[str, Any] = raw_theme if isinstance(raw_theme, dict) else {}
                 aspect = str(theme.get("aspect_ratio", "16:9"))
                 w, h = (640, 480) if aspect == "4:3" else (640, 360)
                 all_pngs = [

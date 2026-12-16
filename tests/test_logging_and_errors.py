@@ -8,7 +8,6 @@ import contextlib
 import io
 import json
 import logging
-import re
 import tempfile
 import tomllib
 import unittest
@@ -17,7 +16,6 @@ from pathlib import Path
 from compiler import __version__ as PACKAGE_VERSION
 from compiler.app.errors import ALL_ERROR_CODES
 from compiler.app.limits import SCHEMA_VERSION
-from compiler.app.mcp_service import PresentationService
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "gradient_descent.json"

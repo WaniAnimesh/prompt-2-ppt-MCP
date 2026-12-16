@@ -18,7 +18,6 @@ import contextlib
 import copy
 import io
 import json
-import logging
 import tempfile
 import unittest
 import zipfile
@@ -31,8 +30,7 @@ from starlette.testclient import TestClient
 from compiler import __version__ as PACKAGE_VERSION
 from compiler.app.export import compile_project
 from compiler.app.mcp_server import configure_service, get_download_manager, mcp
-from compiler.app.mcp_service import PresentationService
-from compiler.app.metrics import METRICS, reset_metrics
+from compiler.app.metrics import reset_metrics
 from compiler.app.models import PresentationSpec
 
 ROOT = Path(__file__).resolve().parents[1]

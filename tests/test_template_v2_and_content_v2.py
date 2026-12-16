@@ -48,7 +48,7 @@ class TemplateV2Tests(unittest.TestCase):
             self.assertIn(expected, layout_names, f"Missing layout {expected!r} in {layout_names}")
 
         # Verify real placeholders exist on Title Slide and Title and Content
-        title_layout = next(l for l in prs.slide_layouts if l.name == "Title Slide")
+        title_layout = next(layout for layout in prs.slide_layouts if layout.name == "Title Slide")
         self.assertGreaterEqual(len(list(title_layout.placeholders)), 2)
 
         # Verify theme XML has color scheme (dk1/lt1/dk2/lt2/accent1..accent6) and font scheme

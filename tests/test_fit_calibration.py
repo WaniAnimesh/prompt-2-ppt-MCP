@@ -9,7 +9,6 @@ Verifies ENH-02 acceptance criteria from docs/ENHANCEMENT_PROPOSAL.md:
 
 from __future__ import annotations
 
-import copy
 import json
 import random
 import unittest

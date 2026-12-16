@@ -1,4 +1,4 @@
 python-pptx>=1.0.0,<2
-Pillow>=10,<13
+Pillow>=13.0.0,<14
 mcp>=2,<3
 PyJWT[crypto]>=2.10,<3

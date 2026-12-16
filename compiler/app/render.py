@@ -1173,7 +1173,7 @@ def _normalize_pptx_file(path: Path, *, provenance: dict[str, Any] | None = None
     path.write_bytes(_normalize_ooxml_zip_bytes(path.read_bytes(), extra_entries=extra))
 
 
-def _select_layout(presentation: Presentation, slide_type: str, profile: str, has_image: bool = False):
+def _select_layout(presentation: Any, slide_type: str, profile: str, has_image: bool = False):
     if profile != "template_v2":
         return presentation.slide_layouts[6]
     # Template layouts: 0=Title Slide, 1=Title and Content, 2=Section Header, 3=Two Content, 4=Title Only, 5=Blank
@@ -1300,10 +1300,26 @@ def render_presentation(
     errors = [issue for issue in issues if issue.severity == "error"]
     if errors:
         raise ValueError("Compilation stopped by validation errors: " + "; ".join(x.message for x in errors))
-    presentation.save(output_path)
+    presentation.save(str(output_path))
     _normalize_pptx_file(output_path, provenance=provenance)
     return CompileResult(output_path, issues, equation_files)
 
 
 def write_validation_report(path: str | Path, result: CompileResult) -> None:
     Path(path).write_text(json.dumps({"issues": [item.to_dict() for item in result.issues]}, indent=2), encoding="utf-8")
+
+
+__all__ = [
+    "CompileResult",
+    "DEFAULT_TEMPLATE_PATH",
+    "LATEX_REPLACEMENTS",
+    "LayoutGrid",
+    "SUBSCRIPT",
+    "SUPERSCRIPT",
+    "convert_latex",
+    "find_unsupported_latex_commands",
+    "latex_to_display",
+    "render_presentation",
+    "resolve_language_locale",
+    "write_validation_report",
+]

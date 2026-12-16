@@ -9,7 +9,7 @@ description = "Model-independent presentation compiler and MCP server for editab
 requires-python = ">=3.11"
 dependencies = [
   "python-pptx>=1.0.0,<2",
-  "Pillow>=10,<13",
+  "Pillow>=13.0.0,<14",
   "mcp>=2,<3",
   "PyJWT[crypto]>=2.10,<3",
 ]
@@ -24,6 +24,9 @@ version = {attr = "compiler.__version__"}
 [tool.setuptools.data-files]
 "share/lectureforge/schemas" = ["schemas/presentation.schema.json"]
 "share/lectureforge/examples" = ["examples/gradient_descent.json"]
+
+[tool.setuptools.package-data]
+"compiler.app" = ["templates/*.pptx"]
 
 [tool.setuptools.packages.find]
 include = ["compiler*"]

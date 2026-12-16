@@ -4,11 +4,11 @@ async job execution, and multi-instance 100-parallel-renders concurrency (ENH-08
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import concurrent.futures
 import json
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -182,7 +182,7 @@ class RevisePreviewJobsTests(unittest.IsolatedAsyncioTestCase):
                     if st["status"] in {"completed", "failed"}:
                         result_job = st
                         break
-                    time.sleep(0.05)
+                    await asyncio.sleep(0.05)
 
                 self.assertIsNotNone(result_job)
                 assert result_job is not None

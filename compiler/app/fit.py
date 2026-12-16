@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from PIL import ImageFont
 
@@ -40,7 +40,7 @@ class BoxFitEstimate:
 
 
 @lru_cache(maxsize=64)
-def _get_font(font_pt: int) -> ImageFont.FreeTypeFont:
+def _get_font(font_pt: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     """Return Pillow's built-in TrueType font at 10x scale (deterministic across OSes)."""
     return ImageFont.load_default(size=max(10, int(round(font_pt * _SCALE))))
 

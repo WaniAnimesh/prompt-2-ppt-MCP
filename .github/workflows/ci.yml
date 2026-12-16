@@ -20,11 +20,11 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e . ruff mypy pip-audit
       - name: Ruff lint
-        run: ruff check compiler tests
+        run: ruff check --select E4,E7,E9,F compiler tests
       - name: Mypy type check
         run: mypy compiler/app --ignore-missing-imports
       - name: Dependency vulnerability audit
-        run: pip-audit --strict --progress-spinner off
+        run: pip-audit -r requirements.txt --strict --progress-spinner off
 
   python:
     runs-on: ubuntu-latest
@@ -39,7 +39,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: python -m pip install --upgrade pip
-      - run: python -m pip install -e . pytest pytest-cov jsonschema
+      - run: python -m pip install -e . pytest pytest-cov jsonschema httpx
       - name: Run test suite with coverage
         run: pytest -v --cov=compiler --cov-report=term-missing
 
@@ -73,11 +73,16 @@ jobs:
           tags: lectureforge-mcp:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Container smoke test (/health and MCP tools)
+      - name: Container smoke test (/health, /ready, and MCP tools)
         shell: bash
         run: |
           set -euo pipefail
-          CID=$(docker run -d -p 18000:8000 lectureforge-mcp:ci)
+          CID=$(docker run -d -p 18000:8000 \
+            -e LECTUREFORGE_PUBLIC_URL=https://ci.example.com/mcp \
+            -e LECTUREFORGE_AUTH_ISSUER=https://issuer.example.com \
+            -e LECTUREFORGE_AUTH_JWKS_URL=https://issuer.example.com/.well-known/jwks.json \
+            -e LECTUREFORGE_AUTH_AUDIENCE=https://ci.example.com/mcp \
+            lectureforge-mcp:ci)
           trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18000/health; then
@@ -87,7 +92,13 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:18000/health
-          docker exec "$CID" python -c '
+          curl -fsS http://127.0.0.1:18000/ready
+          docker exec "$CID" env \
+            -u LECTUREFORGE_PUBLIC_URL \
+            -u LECTUREFORGE_AUTH_ISSUER \
+            -u LECTUREFORGE_AUTH_JWKS_URL \
+            -u LECTUREFORGE_AUTH_AUDIENCE \
+            python -c '
           import asyncio, json
           from pathlib import Path
           from mcp import Client
@@ -99,7 +110,7 @@ jobs:
               async with Client(mcp) as client:
                   tools = await client.list_tools()
                   names = {t.name for t in tools.tools}
-                  assert {"validate_presentation", "render_presentation", "get_server_info"} <= names, names
+                  assert {"validate_presentation", "render_presentation", "get_server_info", "revise_slides", "preview_presentation", "get_job_status"} <= names, names
                   val = await client.call_tool("validate_presentation", {"presentation": deck})
                   assert not val.is_error and val.structured_content["valid"], val
                   ren = await client.call_tool("render_presentation", {"presentation": deck})
