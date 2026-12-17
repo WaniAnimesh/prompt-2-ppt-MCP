@@ -119,7 +119,8 @@ Create a 10-slide presentation about renewable energy for university students. U
 - [Architecture](docs/ARCHITECTURE.md) — system boundaries, validation/render pipeline, and storage design.
 - [Schema v1.0 Policy](docs/SCHEMA_POLICY.md) — Schema v1.0 freeze, deprecation window, and conformance suite.
 - [Compatibility Matrix](docs/COMPATIBILITY_MATRIX.md) — PowerPoint Desktop/Web, Keynote, Google Slides, and LibreOffice Impress support.
-- [Remote deployment guide](docs/REMOTE_DEPLOYMENT.md) — authenticated Streamable HTTP deployment on Cloud Run and `Dockerfile.preview` worker.
+- [Remote deployment guide (Cloud Run)](docs/REMOTE_DEPLOYMENT.md) — authenticated Streamable HTTP deployment on Google Cloud Run and `Dockerfile.preview` worker.
+- [Cloudflare Containers deployment guide](docs/CLOUDFLARE_DEPLOYMENT.md) — deploy `Dockerfile.mcp` on Cloudflare Containers behind a Worker via `npx wrangler deploy`.
 - [Error code catalog](docs/ERRORS.md) — stable error and warning codes, causes, and fixes.
 - [Troubleshooting guide](docs/TROUBLESHOOTING.md) — diagnosing common setup, validation, and delivery issues.
 - [Evaluation report](docs/EVALUATION_REPORT.md) — offline evaluation harness and 200-slide fit calibration results.

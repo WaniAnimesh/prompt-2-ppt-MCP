@@ -17,6 +17,9 @@ frontend/.next/
 frontend/node_modules/
 frontend/out/
 frontend/tsconfig.tsbuildinfo
+node_modules/
+.wrangler/
+worker-configuration.d.ts
 *.log
 .env
 .env.*

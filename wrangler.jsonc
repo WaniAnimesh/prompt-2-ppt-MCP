@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "lectureforge-mcp",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-16",
+  "containers": [
+    {
+      "class_name": "LectureForgeContainer",
+      "image": "./Dockerfile.mcp",
+      "max_instances": 1
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LECTUREFORGE",
+        "class_name": "LectureForgeContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["LectureForgeContainer"]
+    }
+  ]
+}

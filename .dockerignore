@@ -1,6 +1,7 @@
 .git
 .github
 .venv
+.wrangler
 build
 dist
 *.egg-info
@@ -14,8 +15,15 @@ coverage.xml
 local-data
 output
 corrected-ir
-frontend/.next
-frontend/node_modules
-frontend/out
+node_modules
+frontend
+cloudflare
+tests
+docs
+scripts
+wrangler.jsonc
+package.json
+package-lock.json
+tsconfig.json
 *.log
 .env*
